@@ -76,6 +76,7 @@ public class GeneticChickengineering extends AbstractAddon {
     @Override
     public void enable() {
         platformSupport = new PlatformSupport(this);
+        getLogger().info("✦ 🐔 Loading GeneticChickengineering... ✦ | Original project by kiichan and ybw0014 | Maintained by wickidcow");
 
         if (!platformSupport.isSupportedMinecraftVersion()) {
             log(
