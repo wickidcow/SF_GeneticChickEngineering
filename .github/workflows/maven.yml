@@ -29,8 +29,8 @@ permissions:
   contents: read
 
 env:
-  STABLE_VERSION: '1.0.4'
-  STABLE_JAR: 'SF_GeneticChickEngineering1.0.4.jar'
+  STABLE_VERSION: '1.0.5'
+  STABLE_JAR: 'SF_GeneticChickEngineering1.0.5.jar'
 
 jobs:
   compatibility-build:
@@ -57,7 +57,7 @@ jobs:
           distribution: temurin
           java-version: '25'
           cache: maven
-      - name: Install checksum-verified Apache Maven 3.10.0
+      - name: Install checksum-verified Apache Maven 3.10.2
         run: bash scripts/install_maven_3_10.sh
 
       - name: Build and test compatibility target
@@ -124,6 +124,7 @@ jobs:
         with:
           name: ${{ env.STABLE_JAR }}
           path: release
+          skip-decompress: true
 
       - name: Publish new versioned release
         env:
@@ -132,7 +133,15 @@ jobs:
         run: |
           set -euo pipefail
           test -s "release/${STABLE_JAR}"
+          unzip -tqq "release/${STABLE_JAR}"
+          python3 - <<'PY'
+          import os, zipfile
+          with zipfile.ZipFile("release/" + os.environ["STABLE_JAR"]) as jar:
+              versions = [line.split(":", 1)[1].strip().strip("'\"") for line in jar.read("plugin.yml").decode("utf-8").splitlines() if line.startswith("version:")]
+          if versions != [os.environ["STABLE_VERSION"]]:
+              raise SystemExit("Packaged version mismatch")
+          PY
           gh release create "v${STABLE_VERSION}" "release/${STABLE_JAR}" \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "SF Genetic ChickEngineering ${STABLE_VERSION}" \
-            --notes-file docs/releases/1.0.4.md
+            --notes-file docs/releases/1.0.5.md
