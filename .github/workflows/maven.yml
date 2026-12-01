@@ -12,12 +12,10 @@ on:
         description: Exact version to publish (required only when publish is true)
         type: string
         required: false
+  # Explicit unchanged-tree release commits must also run every build gate.
   push:
     branches:
       - master
-    paths-ignore:
-      - '**.md'
-      - 'images/**'
   pull_request:
     branches:
       - master
