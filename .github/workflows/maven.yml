@@ -95,7 +95,10 @@ jobs:
 
   publish-stable-jar:
     name: Publish approved new release JAR
-    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/master'
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/master') ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/master' &&
+       contains(github.event.head_commit.message, '[release-geneticchickengineering-1.0.5]'))
     needs: compatibility-build
     runs-on: ubuntu-latest
     permissions:
@@ -112,7 +115,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$VERSION_CONFIRMATION" = "$STABLE_VERSION"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$GITHUB_REF" = refs/heads/master
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/master" --jq '.object.sha')" = "$GITHUB_SHA"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            git log -1 --format=%B | grep -Fq '[release-geneticchickengineering-1.0.5]'
+            test "$STABLE_VERSION" = '1.0.5'
+          else
+            test "$GITHUB_EVENT_NAME" = workflow_dispatch
+            test "$VERSION_CONFIRMATION" = "$STABLE_VERSION"
+          fi
           test -z "$(git ls-remote --tags origin "refs/tags/v${STABLE_VERSION}")"
           if gh release view "v${STABLE_VERSION}" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo 'Refusing to replace an existing release.' >&2
@@ -141,7 +153,22 @@ jobs:
           if versions != [os.environ["STABLE_VERSION"]]:
               raise SystemExit("Packaged version mismatch")
           PY
-          gh release create "v${STABLE_VERSION}" "release/${STABLE_JAR}" \
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/master" --jq '.object.sha')" = "$GITHUB_SHA"
+          for endpoint in "releases/tags/v${STABLE_VERSION}" "git/ref/tags/v${STABLE_VERSION}"; do
+            if gh api "repos/$GITHUB_REPOSITORY/$endpoint" >/dev/null 2>"$RUNNER_TEMP/release-absence.err"; then
+              echo "Refusing to reuse existing tag or release" >&2
+              exit 1
+            elif ! grep -Fq 'HTTP 404' "$RUNNER_TEMP/release-absence.err"; then
+              cat "$RUNNER_TEMP/release-absence.err" >&2
+              exit 1
+            fi
+          done
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/master" --jq '.object.sha')" = "$GITHUB_SHA"
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/v${STABLE_VERSION}" -f "sha=$GITHUB_SHA" >/dev/null
+          gh release create "v${STABLE_VERSION}" "release/${STABLE_JAR}" --verify-tag \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "SF Genetic ChickEngineering ${STABLE_VERSION}" \
             --notes-file docs/releases/1.0.5.md
+          mkdir -p verified-release
+          gh release download "v${STABLE_VERSION}" --repo "$GITHUB_REPOSITORY" --pattern "$STABLE_JAR" --dir verified-release
+          cmp "release/$STABLE_JAR" "verified-release/$STABLE_JAR"
